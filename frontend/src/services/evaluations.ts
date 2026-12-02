@@ -37,6 +37,7 @@ export function adaptarEvaluacion(d: EvaluacionDetalleApi): Evaluation {
       evidencia: r.evidencia.length
         ? r.evidencia.map((e) => `pág. ${e.pagina}: «${e.cita}»`).join(" · ")
         : "No se encontró evidencia verificable en el texto.",
+      falta: "",
       mejora: r.recomendaciones ?? "",
       confianza: r.nivel_confianza,
     })),
