@@ -11,6 +11,7 @@ export interface CriterionResult {
   fortalezas: string[];
   debilidades: string[];
   evidencia: string;
+  falta: string;
   confianza: "alta" | "media" | "baja" | null;
   mejora: string;
 }

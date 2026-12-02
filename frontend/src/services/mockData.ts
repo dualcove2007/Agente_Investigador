@@ -5,7 +5,7 @@ const crit = (
   extra: Partial<CriterionResult>,
 ): CriterionResult => ({
   id, nombre, ponderacion, puntuacion, maximo: 5,
-  descripcion: "", fortalezas: [], debilidades: [], evidencia: "", falta: "", mejora: "",
+  descripcion: "", fortalezas: [], debilidades: [], evidencia: "", falta: "",confianza: null, mejora: "",
   ...extra,
 });
 
