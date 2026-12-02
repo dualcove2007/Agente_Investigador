@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Color de marca: teal (antes índigo) */
+@theme {
+  --color-brand-50: #f0fdfa;
+  --color-brand-100: #ccfbf1;
+  --color-brand-500: #0d9488;
+  --color-brand-600: #0f766e;
+  --color-brand-700: #115e59;
+}
+
+body {
+  @apply bg-slate-50 text-slate-800 antialiased;
+}
+
+/* ===== Modo oscuro =====
+   Se invierte la escala de grises y se ajustan los tonos de color,
+   así todas las pantallas existentes cambian sin tocar cada componente. */
+.dark {
+  color-scheme: dark;
+
+  --color-slate-50: #0b1120;
+  --color-slate-100: #162032;
+  --color-slate-200: #243247;
+  --color-slate-300: #3b4a60;
+  --color-slate-400: #64748b;
+  --color-slate-500: #94a3b8;
+  --color-slate-600: #cbd5e1;
+  --color-slate-700: #e2e8f0;
+  --color-slate-800: #f1f5f9;
+  --color-slate-900: #f8fafc;
+
+  --color-brand-50: #0f2e2b;
+  --color-brand-100: #134e4a;
+  --color-brand-700: #5eead4;
+
+  --color-red-50: #2a1215;
+  --color-red-100: #3b1519;
+  --color-red-200: #5b1f26;
+  --color-red-600: #f87171;
+  --color-red-700: #fca5a5;
+
+  --color-emerald-50: #0d2a20;
+  --color-emerald-200: #1d5a43;
+  --color-emerald-600: #34d399;
+
+  --color-amber-100: #3a2a0b;
+  --color-amber-700: #fcd34d;
+
+  --color-orange-100: #3b2208;
+  --color-orange-700: #fdba74;
+}
+
+/* bg-white no se puede invertir por variable (text-white comparte --color-white) */
+.dark .bg-white {
+  background-color: #111a2b;
+}
+.dark input,
+.dark textarea,
+.dark select {
+  background-color: var(--color-slate-100);
+  color: var(--color-slate-800);
+}
