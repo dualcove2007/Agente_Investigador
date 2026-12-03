@@ -33,3 +33,27 @@ def contexto_documento(chunks, max_chars: int) -> str | None:
             return None
         partes.append(parte)
     return "\n\n".join(partes) or None
+
+
+def indice_secciones(chunks, max_entradas: int = 40, max_titulo: int = 90) -> str:
+    """MAPA del documento: secciones detectadas con su rango de páginas, en orden de lectura.
+
+    Sirve para que el modelo sepa qué apartados existen aunque solo reciba un extracto
+    (evita afirmar que "falta" algo que sí está en otra parte). Devuelve "" si no hay secciones.
+    """
+    grupos: list[list] = []  # [titulo, pag_ini, pag_fin]
+    for c in sorted(chunks, key=lambda c: c.indice):
+        titulo = " ".join((c.seccion or "").split())[:max_titulo]
+        if not titulo:
+            continue
+        if grupos and grupos[-1][0] == titulo:
+            grupos[-1][1] = min(grupos[-1][1], c.pagina_inicio)
+            grupos[-1][2] = max(grupos[-1][2], c.pagina_fin)
+        else:
+            grupos.append([titulo, c.pagina_inicio, c.pagina_fin])
+    if not grupos:
+        return ""
+    lineas = [f"- {t} (pág. {i})" if i == f else f"- {t} (págs. {i}-{f})" for t, i, f in grupos[:max_entradas]]
+    if len(grupos) > max_entradas:
+        lineas.append(f"- … y {len(grupos) - max_entradas} secciones más")
+    return "<indice>\nÍNDICE DEL DOCUMENTO (secciones detectadas y sus páginas):\n" + "\n".join(lineas) + "\n</indice>"

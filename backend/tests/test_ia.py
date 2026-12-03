@@ -122,3 +122,16 @@ def test_chat_guarda_historial_y_aisla_usuarios(client, auth, auth2, ia):
     assert client.get(f"/api/v1/chat/{cid}", headers=auth2).status_code == 404
     assert client.post("/api/v1/chat", headers=auth2, json={"evaluacion_id": ev["id"], "mensaje": "hola"}).status_code == 404
     assert client.post("/api/v1/chat", headers=auth, json={"mensaje": "hola"}).status_code == 422
+
+
+def test_recomendaciones_se_limitan_a_las_diez_de_mayor_impacto(client, auth, ia):
+    import json
+    recs = [{"categoria": "Metodología", "problema": f"p{i}", "prioridad": prio}
+            for i, prio in enumerate(["baja", "baja", "media", "critica", "alta"])]
+    ia.respuestas["area"] = json.dumps({"puntuacion": 70, "recomendaciones": recs})  # 3 áreas × 5 = 15 candidatas
+    r = client.post(E, headers=auth, json={"documento_id": _doc(client, auth)})
+    d = client.get(f"{E}/{r.json()['id']}", headers=auth).json()
+    prios = [x["prioridad"] for x in d["recomendaciones"]]
+    assert len(prios) == 10 and prios == sorted(prios, key=["Crítica", "Alta", "Media", "Baja"].index)
+    assert prios.count("Baja") == 1  # las opcionales (Baja) son las que quedan fuera primero
+    assert "Limitaciones:" in d["observaciones_generales"]

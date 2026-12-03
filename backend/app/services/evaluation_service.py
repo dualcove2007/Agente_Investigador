@@ -17,7 +17,7 @@ from app.rag.retriever import IndiceLexico
 
 log = logging.getLogger(__name__)
 AREAS = ("metodologia", "redaccion", "tecnologico")
-MAX_RECOMENDACIONES = 25
+MAX_RECOMENDACIONES = 10  # las de mayor impacto; las de prioridad Baja son opcionales
 # Evita que varias evaluaciones simultáneas consuman juntas la cuota gratuita de IA.
 _EVALUACION_LOCK = threading.Lock()
 _ORDEN = {"Crítica": 0, "Alta": 1, "Media": 2, "Baja": 3}
@@ -108,7 +108,11 @@ def _ejecutar(db: Session, ev: Evaluacion, provider, instrucciones: str | None) 
             f"La evaluación obtuvo {nota:.2f} en una escala de {esc_min:g} a {esc_max:g} "
             f"({pct:.1f}% de cumplimiento). La calificación es una estimación basada en "
             + ("la lectura del documento completo" if doc_completo else "fragmentos seleccionados del documento")
-            + " y debe revisarse junto con las evidencias y recomendaciones."
+            + " y debe revisarse junto con las evidencias y recomendaciones. Limitaciones: "
+            + ("no se comprobó que las fuentes citadas existan y la revisión de citas y referencias depende de la calidad del texto extraído del PDF."
+               if doc_completo else
+               "se evaluó con fragmentos seleccionados, por lo que algunos elementos podrían estar en partes no revisadas (la confianza de cada criterio lo refleja); "
+               "tampoco se comprobó que las fuentes citadas existan, ni se cruzaron por completo citas y referencias.")
         ),
         fortalezas=fortalezas, debilidades=debilidades, faltantes=faltantes,
     )
