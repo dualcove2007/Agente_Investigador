@@ -117,7 +117,7 @@ class OpenAICompatibleProvider:
 
             ultimo = f"HTTP {response.status_code}"
             body = response.text[:300]
-            if response.status_code in (401, 403, 404, 429, 500, 502, 503, 504):
+            if response.status_code in (401, 403, 404, 413, 429, 500, 502, 503, 504):
                 # Un fallo de credenciales/modelo/cuota es propio de este proveedor: permite fallback.
                 log.warning("Proveedor %s no disponible (%s): %s", self.name, ultimo, body)
                 espera = 0.0

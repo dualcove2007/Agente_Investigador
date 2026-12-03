@@ -57,6 +57,8 @@ class Settings(BaseSettings):
     llm_fallback_model: str = ""  # compatibilidad con respaldo por modelo dentro de Gemini
     llm_min_interval_s: float = 0.0  # pausa entre llamadas a Gemini
     rag_top_k: int = 6
+    # Si el documento cabe en este tamaño (caracteres) se envía completo a cada agente; 0 = solo fragmentos.
+    llm_context_max_chars: int = 60000
 
     @property
     def llm_model_efectivo(self) -> str:

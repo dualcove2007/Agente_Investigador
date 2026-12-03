@@ -10,9 +10,10 @@ from app.rag.retriever import IndiceLexico
 _CITA_EN_TEXTO = r"\([A-ZÁÉÍÓÚÑ][^()]{1,60},?\s(?:19|20)\d{2}[a-z]?\)"
 
 
-def evaluar_criterio(provider, indice: IndiceLexico, c, instrucciones: str | None) -> dict:
-    chunks = indice.buscar(f"{c.nombre} {c.descripcion or ''}", min(get_settings().rag_top_k, 4))
-    out = ejecutar(provider, prompts.SIS_CRITERIO, prompts.prompt_criterio(c, chunks, instrucciones), SalidaCriterio)
+def evaluar_criterio(provider, indice: IndiceLexico, c, instrucciones: str | None, doc_completo: str | None = None) -> dict:
+    # Con documento completo, las citas se verifican contra todos los fragmentos.
+    chunks = indice.chunks if doc_completo else indice.buscar(f"{c.nombre} {c.descripcion or ''}", min(get_settings().rag_top_k, 4))
+    out = ejecutar(provider, prompts.SIS_CRITERIO, prompts.prompt_criterio(c, chunks, instrucciones, doc_completo), SalidaCriterio)
     evidencia, descartadas = verificar_evidencia(out.evidencia, chunks)
     confianza = out.nivel_confianza
     if descartadas or not evidencia:
@@ -23,19 +24,22 @@ def evaluar_criterio(provider, indice: IndiceLexico, c, instrucciones: str | Non
             "recomendaciones": out.recomendacion, "nivel_confianza": confianza}
 
 
-def evaluar_area(provider, indice: IndiceLexico, area: str, instrucciones: str | None) -> SalidaArea:
-    chunks = indice.buscar(prompts.AREAS[area]["consulta"], min(get_settings().rag_top_k, 4))
-    out = ejecutar(provider, prompts.SIS_AREA, prompts.prompt_area(area, chunks, instrucciones), SalidaArea)
+def evaluar_area(provider, indice: IndiceLexico, area: str, instrucciones: str | None, doc_completo: str | None = None) -> SalidaArea:
+    chunks = indice.chunks if doc_completo else indice.buscar(prompts.AREAS[area]["consulta"], min(get_settings().rag_top_k, 4))
+    out = ejecutar(provider, prompts.SIS_AREA, prompts.prompt_area(area, chunks, instrucciones, doc_completo), SalidaArea)
     out.puntuacion = min(max(out.puntuacion, 0), 100)
     out.recomendaciones = out.recomendaciones[:5]
     return out
 
 
-def evaluar_apa(provider, indice: IndiceLexico, instrucciones: str | None) -> SalidaApa:
+def evaluar_apa(provider, indice: IndiceLexico, instrucciones: str | None, doc_completo: str | None = None) -> SalidaApa:
     refs = indice.por_seccion(r"referenc|bibliograf", 6)
-    en_texto = [c for c in indice.chunks if c not in refs and re.search(_CITA_EN_TEXTO, c.texto)][:3]
-    chunks = en_texto + refs if (refs or en_texto) else indice.buscar("referencias citas autor año", 4)
-    out = ejecutar(provider, prompts.SIS_APA, prompts.prompt_apa(chunks, bool(refs), instrucciones), SalidaApa)
+    if doc_completo:
+        chunks = indice.chunks
+    else:
+        en_texto = [c for c in indice.chunks if c not in refs and re.search(_CITA_EN_TEXTO, c.texto)][:3]
+        chunks = en_texto + refs if (refs or en_texto) else indice.buscar("referencias citas autor año", 4)
+    out = ejecutar(provider, prompts.SIS_APA, prompts.prompt_apa(chunks, bool(refs), instrucciones, doc_completo), SalidaApa)
     out.puntuacion = min(max(out.puntuacion, 0), 100)
     return out
 

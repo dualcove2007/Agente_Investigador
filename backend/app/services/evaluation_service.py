@@ -9,8 +9,10 @@ from app.agents.schemas import SalidaSintesis
 from app.database.session import SessionLocal
 from app.evaluators.default_rubric import ESCALA_ESTANDAR, RUBRICA_ESTANDAR, CriterioSnap
 from app.evaluators.scoring import ItemNota, calcular_nota
+from app.core.config import get_settings
 from app.llm import LLMError, get_provider, prompts
 from app.models import (Evaluacion, EvaluacionAgente, EvaluacionApa, Recomendacion, ResultadoCriterio, Rubrica)
+from app.rag.contexto import contexto_documento
 from app.rag.retriever import IndiceLexico
 
 log = logging.getLogger(__name__)
@@ -58,20 +60,31 @@ def _criterios(db: Session, ev: Evaluacion) -> tuple[list[CriterioSnap], float, 
             r.escala_min, r.escala_max)
 
 
+def _limite_contexto(provider) -> int:
+    """Caracteres máximos del documento completo que se envían a cada agente (0 = solo fragmentos)."""
+    # Groq (plan gratuito) limita los tokens por minuto: con él como principal se trabaja con fragmentos.
+    if getattr(provider, "name", "") == "groq":
+        return 0
+    return get_settings().llm_context_max_chars
+
+
 def _ejecutar(db: Session, ev: Evaluacion, provider, instrucciones: str | None) -> None:
     indice = IndiceLexico(ev.documento.chunks)
+    doc_completo = contexto_documento(ev.documento.chunks, _limite_contexto(provider))
+    log.info("Evaluación %s con %s", ev.id,
+             f"documento completo ({len(doc_completo)} caracteres)" if doc_completo else "fragmentos seleccionados")
     criterios, esc_min, esc_max = _criterios(db, ev)
 
     filas, items = [], []
     for c in criterios:
-        r = evaluar_criterio(provider, indice, c, instrucciones)
+        r = evaluar_criterio(provider, indice, c, instrucciones, doc_completo)
         filas.append(ResultadoCriterio(criterio_id=c.id, nombre_criterio=c.nombre, ponderacion=c.ponderacion,
                                        puntuacion_maxima=c.maximo, **r))
         items.append(ItemNota(r["puntuacion"], c.maximo, c.ponderacion))
     nota, pct = calcular_nota(items, esc_min, esc_max)  # la nota la calcula el código, no el modelo
 
-    areas = {a: evaluar_area(provider, indice, a, instrucciones) for a in AREAS}
-    apa = evaluar_apa(provider, indice, instrucciones)
+    areas = {a: evaluar_area(provider, indice, a, instrucciones, doc_completo) for a in AREAS}
+    apa = evaluar_apa(provider, indice, instrucciones, doc_completo)
     resumen = {
         "nota": round(nota, 2), "escala": [esc_min, esc_max], "cumplimiento_pct": round(pct, 1),
         "criterios": [{"nombre": f.nombre_criterio, "puntuacion": f.puntuacion, "maximo": f.puntuacion_maxima,
@@ -94,7 +107,8 @@ def _ejecutar(db: Session, ev: Evaluacion, provider, instrucciones: str | None) 
         observaciones_generales=(
             f"La evaluación obtuvo {nota:.2f} en una escala de {esc_min:g} a {esc_max:g} "
             f"({pct:.1f}% de cumplimiento). La calificación es una estimación basada en "
-            "los fragmentos disponibles y debe revisarse junto con las evidencias y recomendaciones."
+            + ("la lectura del documento completo" if doc_completo else "fragmentos seleccionados del documento")
+            + " y debe revisarse junto con las evidencias y recomendaciones."
         ),
         fortalezas=fortalezas, debilidades=debilidades, faltantes=faltantes,
     )
