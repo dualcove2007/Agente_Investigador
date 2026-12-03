@@ -61,7 +61,9 @@ class OpenAICompatibleProvider:
                 payload["reasoning_effort"] = "low"
                 payload["include_reasoning"] = False
                 # Los agentes validan objetos JSON; el modo JSON evita texto adicional.
-                payload["response_format"] = {"type": "json_object"}
+                # Solo los agentes de evaluación piden JSON; el chat responde en texto libre.
+                if "json" in system.lower():
+                    payload["response_format"] = {"type": "json_object"}
         else:
             payload["max_tokens"] = limite_salida
         headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}

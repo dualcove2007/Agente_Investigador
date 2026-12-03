@@ -78,7 +78,7 @@ function Informe({ ev }: { ev: Evaluation }) {
         </div>
       </header>
 
-      <Disclaimer />
+      <Disclaimer demo={false} />
 
       <nav className="flex gap-1 overflow-x-auto border-b border-slate-200">
         {TABS.map((t) => (
