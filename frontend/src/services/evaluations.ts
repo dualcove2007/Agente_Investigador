@@ -1,4 +1,4 @@
-import { apiGet, apiPost } from "./apiClient";
+import { apiDownload, apiGet, apiPost } from "./apiClient";
 import type { EvaluacionCrear, EvaluacionDetalleApi, EvaluacionResumen } from "../types/api";
 import type { ApaFinding, Evaluation, FindingStatus } from "../types/evaluation";
 import { formatFecha } from "../utils/format";
@@ -6,6 +6,11 @@ import { formatFecha } from "../utils/format";
 export const listarEvaluaciones = () => apiGet<EvaluacionResumen[]>("/evaluations");
 export const crearEvaluacion = (data: EvaluacionCrear) => apiPost<EvaluacionResumen>("/evaluations", data);
 export const getEvaluacion = (id: number) => apiGet<EvaluacionDetalleApi>(`/evaluations/${id}`);
+
+export const descargarInformePdf = (id: number, documento: string) => {
+  const base = documento.replace(/\.[^.]+$/, "").replace(/[^\w\-]+/g, "_").slice(0, 60) || "evaluacion";
+  return apiDownload(`/evaluations/${id}/report.pdf`, `informe_${base}.pdf`);
+};
 
 const ESTADOS: FindingStatus[] = ["confirmado", "posible", "no_verificable"];
 

@@ -1,4 +1,6 @@
-from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException
+import unicodedata
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Response
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
@@ -6,6 +8,7 @@ from app.api.deps import get_current_user, get_owned
 from app.database.session import get_db
 from app.llm import ia_configurada
 from app.models import Documento, Evaluacion, Rubrica, Usuario
+from app.reports.evaluacion_pdf import generar_informe_pdf
 from app.schemas.evaluation import EvaluacionCrear, EvaluacionDetalle, EvaluacionResumen
 from app.services.evaluation_service import procesar_evaluacion
 
@@ -47,11 +50,7 @@ def listar(db: Session = Depends(get_db), user: Usuario = Depends(get_current_us
     return [_resumen(e) for e in db.scalars(q).all()]
 
 
-@router.get("/{eval_id}", response_model=EvaluacionDetalle)
-def detalle(eval_id: int, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)):
-    ev = db.get(Evaluacion, eval_id)
-    if ev is None or ev.documento.usuario_id != user.id:
-        raise HTTPException(404, "No encontrado.")
+def _detalle(ev: Evaluacion) -> dict:
     por_agente = {a.agente: a for a in ev.agentes}
     sint = por_agente["sintesis"].salida if "sintesis" in por_agente else {}
     subnotas = {a: por_agente[a].puntuacion for a in ("metodologia", "redaccion", "tecnologico") if a in por_agente}
@@ -63,3 +62,29 @@ def detalle(eval_id: int, db: Session = Depends(get_db), user: Usuario = Depends
             "fortalezas": sint.get("fortalezas", []), "debilidades": sint.get("debilidades", []),
             "faltantes": sint.get("faltantes", []), "subnotas": subnotas, "apa": apa,
             "resultados": ev.resultados, "recomendaciones": ev.recomendaciones}
+
+
+def _propia(db: Session, eval_id: int, user: Usuario) -> Evaluacion:
+    ev = db.get(Evaluacion, eval_id)
+    if ev is None or ev.documento.usuario_id != user.id:
+        raise HTTPException(404, "No encontrado.")
+    return ev
+
+
+@router.get("/{eval_id}", response_model=EvaluacionDetalle)
+def detalle(eval_id: int, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)):
+    return _detalle(_propia(db, eval_id, user))
+
+
+@router.get("/{eval_id}/report.pdf")
+def informe_pdf(eval_id: int, db: Session = Depends(get_db), user: Usuario = Depends(get_current_user)):
+    """Informe PDF completo: resumen, rúbrica, APA, recomendaciones y plan de mejora."""
+    ev = _propia(db, eval_id, user)
+    if ev.estado != "completada":
+        raise HTTPException(409, "La evaluación aún no está completada.")
+    pdf = generar_informe_pdf(_detalle(ev))
+    base = ev.documento.nombre_archivo.rsplit(".", 1)[0]
+    ascii_base = unicodedata.normalize("NFKD", base).encode("ascii", "ignore").decode()  # cabecera HTTP: solo ASCII
+    nombre = "".join(c if c.isalnum() or c in "-_" else "_" for c in ascii_base)[:60] or "evaluacion"
+    return Response(pdf, media_type="application/pdf",
+                    headers={"Content-Disposition": f'attachment; filename="informe_{nombre}.pdf"'})

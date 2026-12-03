@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useQuery } from "@tanstack/react-query";
-import { Loader2, MessageSquare } from "lucide-react";
-import { adaptarEvaluacion, getEvaluacion } from "../services/evaluations";
+import { FileDown, Loader2, MessageSquare } from "lucide-react";
+import { adaptarEvaluacion, descargarInformePdf, getEvaluacion } from "../services/evaluations";
 import { calcularNota, fmt } from "../utils/scoring";
 import Card from "../components/ui/Card";
 import Collapsible from "../components/ui/Collapsible";
@@ -60,6 +60,20 @@ export default function Resultados() {
 function Informe({ ev }: { ev: Evaluation }) {
   const [tab, setTab] = useState<(typeof TABS)[number]>("Resumen");
   const [filtro, setFiltro] = useState<Priority | "Todas">("Todas");
+  const [generandoPdf, setGenerandoPdf] = useState(false);
+  const [errorPdf, setErrorPdf] = useState("");
+
+  const descargarPdf = async () => {
+    setGenerandoPdf(true);
+    setErrorPdf("");
+    try {
+      await descargarInformePdf(Number(ev.id), ev.documento);
+    } catch (e) {
+      setErrorPdf(e instanceof Error ? e.message : "No se pudo generar el informe.");
+    } finally {
+      setGenerandoPdf(false);
+    }
+  };
 
   const { nota, porcentaje } = calcularNota(ev.criterios, ev.escala.max);
   const recs = [...ev.recomendaciones].sort((a, b) => ORDEN.indexOf(a.prioridad) - ORDEN.indexOf(b.prioridad));
@@ -72,9 +86,17 @@ function Informe({ ev }: { ev: Evaluation }) {
           <h1 className="text-xl font-bold tracking-tight">{ev.documento}</h1>
           <p className="mt-1 text-sm text-slate-500">Evaluado el {ev.fecha}</p>
           <p className="mt-2 text-sm text-slate-700">{ev.observaciones}</p>
-          <Link to={`/asesoria/${ev.id}`} className="mt-3 inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-slate-50">
-            <MessageSquare className="h-4 w-4" /> Consultar al asesor
-          </Link>
+          <div className="mt-3 flex flex-wrap gap-2">
+            <Link to={`/asesoria/${ev.id}`} className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-3 py-1.5 text-sm font-medium hover:bg-slate-50">
+              <MessageSquare className="h-4 w-4" /> Consultar al asesor
+            </Link>
+            <button type="button" onClick={descargarPdf} disabled={generandoPdf}
+              className="inline-flex items-center gap-2 rounded-lg bg-brand-500 px-3 py-1.5 text-sm font-medium text-white transition-colors hover:bg-brand-600 disabled:opacity-60">
+              {generandoPdf ? <Loader2 className="h-4 w-4 animate-spin" /> : <FileDown className="h-4 w-4" />}
+              {generandoPdf ? "Generando informe…" : "Descargar informe PDF"}
+            </button>
+          </div>
+          {errorPdf && <p role="alert" className="mt-2 text-sm text-red-600">{errorPdf}</p>}
         </div>
       </header>
 

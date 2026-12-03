@@ -69,6 +69,30 @@ export const apiPost = <T>(path: string, body?: unknown) => request<T>("POST", p
 export const apiPut = <T>(path: string, body: unknown) => request<T>("PUT", path, body);
 export const apiDelete = (path: string) => request<void>("DELETE", path);
 
+/** Descarga un archivo (con sesión) y lo guarda en el navegador. */
+export async function apiDownload(path: string, nombreArchivo: string): Promise<void> {
+  const token = tokenStore.get();
+  let res: Response;
+  try {
+    res = await fetch(`${BASE_URL}${path}`, { headers: token ? { Authorization: `Bearer ${token}` } : {} });
+  } catch {
+    throw new ApiError(0, "No se pudo conectar con el servidor. ¿Está encendido el backend?");
+  }
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    sesionExpirada(res.status, !!token);
+    throw new ApiError(res.status, mensaje(res.status, data));
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = nombreArchivo;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
 /** Sube un archivo con progreso (fetch no permite medir el envío; XHR sí). */
 export function apiUpload<T>(path: string, file: File, onProgress?: (pct: number) => void): Promise<T> {
   return new Promise((resolve, reject) => {
