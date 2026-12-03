@@ -70,10 +70,9 @@ export default function Dashboard() {
         <h2 className="text-sm font-semibold uppercase tracking-wide text-slate-500">Estado del sistema</h2>
         {health.isError && <p className="rounded-lg border border-red-200 bg-red-50 px-4 py-3 text-sm text-red-700">No se pudo conectar con el backend. ¿Está corriendo en el puerto 8000?</p>}
         {health.data && (
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-2">
             <StatusBadge label="API" ok={true} />
             <StatusBadge label="PostgreSQL" ok={health.data.database} />
-            <StatusBadge label="Redis" ok={health.data.redis} />
           </div>
         )}
       </section>
