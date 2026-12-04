@@ -82,7 +82,7 @@ def test_crear_evaluacion_flujo_completo(client, auth, ia):
 def test_usa_la_rubrica_elegida(client, auth, ia):
     rub = client.post("/api/v1/rubrics", headers=auth, json={"nombre": "R", "escala_min": 1, "escala_max": 7,
         "criterios": [{"nombre_criterio": "Único", "ponderacion": 100, "puntuacion_maxima": 10}]}).json()
-    ia.respuestas["criterio"] = '{"puntuacion": 5, "evidencia": []}'
+    ia.respuestas["criterios"] = '{"criterios": [{"indice": 1, "puntuacion": 5, "evidencia": []}]}'
     ev = client.post(E, headers=auth, json={"documento_id": _doc(client, auth), "rubrica_id": rub["id"]}).json()
     d = client.get(f"{E}/{ev['id']}", headers=auth).json()
     assert d["escala_min"] == 1 and d["escala_max"] == 7 and d["calificacion_general"] == pytest.approx(4.0)
@@ -104,7 +104,7 @@ def test_validaciones_de_crear(client, auth, auth2, ia, monkeypatch):
 
 
 def test_fallo_del_modelo_deja_estado_error(client, auth, ia):
-    ia.respuestas["criterio"] = "esto no es json"
+    ia.respuestas["criterios"] = "esto no es json"
     ev = client.post(E, headers=auth, json={"documento_id": _doc(client, auth)}).json()
     d = client.get(f"{E}/{ev['id']}", headers=auth).json()
     assert d["estado"] == "error" and "válido" in d["error"] and d["resultados"] == []
@@ -128,7 +128,9 @@ def test_recomendaciones_se_limitan_a_las_diez_de_mayor_impacto(client, auth, ia
     import json
     recs = [{"categoria": "Metodología", "problema": f"p{i}", "prioridad": prio}
             for i, prio in enumerate(["baja", "baja", "media", "critica", "alta"])]
-    ia.respuestas["area"] = json.dumps({"puntuacion": 70, "recomendaciones": recs})  # 3 áreas × 5 = 15 candidatas
+    area = {"puntuacion": 70, "recomendaciones": recs}  # 3 áreas × 5 = 15 candidatas
+    ia.respuestas["revision"] = json.dumps({"metodologia": area, "redaccion": area, "tecnologico": area,
+                                            "apa": {"puntuacion": 60}})
     r = client.post(E, headers=auth, json={"documento_id": _doc(client, auth)})
     d = client.get(f"{E}/{r.json()['id']}", headers=auth).json()
     prios = [x["prioridad"] for x in d["recomendaciones"]]

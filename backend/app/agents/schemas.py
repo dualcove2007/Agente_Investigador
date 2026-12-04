@@ -113,3 +113,28 @@ class SalidaSintesis(BaseModel):
     fortalezas: list[str] = Field(default_factory=list)
     debilidades: list[str] = Field(default_factory=list)
     faltantes: list[str] = Field(default_factory=list)
+
+
+class SalidaCriterioItem(SalidaCriterio):
+    """Un criterio dentro de la respuesta conjunta (indice = posición 1-based en la rúbrica)."""
+    indice: int = 0
+
+    @field_validator("indice", mode="before")
+    @classmethod
+    def _i(cls, v):
+        try:
+            return int(v)
+        except (TypeError, ValueError):
+            return 0
+
+
+class SalidaCriterios(BaseModel):
+    criterios: list[SalidaCriterioItem] = Field(default_factory=list)
+
+
+class SalidaRevision(BaseModel):
+    """Áreas y APA evaluadas en una sola lectura del documento."""
+    metodologia: SalidaArea
+    redaccion: SalidaArea
+    tecnologico: SalidaArea
+    apa: SalidaApa

@@ -29,12 +29,12 @@ def test_devuelve_none_si_no_cabe_o_esta_desactivado():
     assert contexto_documento([], 10_000) is None
 
 
-def test_groq_como_principal_usa_fragmentos():
+def test_el_limite_ya_no_depende_del_proveedor():
     class P:
-        def __init__(self, name):
-            self.name = name
-    assert _limite_contexto(P("groq")) == 0
-    assert _limite_contexto(P("gemini")) > 0
+        name = "gemini"
+    assert _limite_contexto(P()) > 0
+    P.name = "groq"
+    assert _limite_contexto(P()) > 0  # Groq se omite por capacidad en el router, no recortando el documento
 
 
 def _evaluar(client, auth) -> int:
@@ -59,6 +59,7 @@ def test_documento_pequeno_se_envia_completo_a_cada_agente(client, auth, ia):
     eid = _evaluar(client, auth)
     d = client.get(f"{E}/{eid}", headers=auth).json()
     assert d["estado"] == "completada"
+    assert len(ia.llamadas) == 2  # lectura única: criterios + (áreas y APA)
     prompts = _prompts_de_usuario(ia)
     assert prompts and all("documento COMPLETO" in p and "Texto de prueba suficientemente largo" in p for p in prompts)
     assert "documento completo" in d["observaciones_generales"]
@@ -72,3 +73,22 @@ def test_modo_fragmentos_avisa_que_es_un_extracto(client, auth, ia, monkeypatch)
     prompts = _prompts_de_usuario(ia)
     assert prompts and all("EXTRACTO" in p and "COMPLETO" not in p for p in prompts)
     assert "fragmentos seleccionados" in d["observaciones_generales"]
+
+
+def test_documento_demasiado_largo_falla_claro_sin_degradar(client, auth, ia, monkeypatch):
+    monkeypatch.setattr("app.services.evaluation_service._limite_contexto", lambda p: 5)
+    eid = _evaluar(client, auth)
+    d = client.get(f"{E}/{eid}", headers=auth).json()
+    assert d["estado"] == "error" and "supera el tamaño" in d["error"]
+    assert ia.llamadas == []  # no se evaluó con fragmentos en silencio
+
+
+def test_criterio_omitido_por_el_modelo_se_evalua_aparte(client, auth, ia):
+    import json
+    parcial = json.loads(__import__("tests.fakes", fromlist=["DEFAULTS"]).DEFAULTS["criterios"])
+    parcial["criterios"] = parcial["criterios"][:5]  # el modelo olvida el sexto
+    ia.respuestas["criterios"] = json.dumps(parcial)
+    eid = _evaluar(client, auth)
+    d = client.get(f"{E}/{eid}", headers=auth).json()
+    assert d["estado"] == "completada" and len(d["resultados"]) == 6
+    assert len(ia.llamadas) == 3  # criterios, criterio omitido, revisión

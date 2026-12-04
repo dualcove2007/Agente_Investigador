@@ -53,3 +53,41 @@ def test_fallback_pone_en_pausa_proveedor_con_limite():
     # Gemini solo se consulta en la primera llamada; Groq atiende ambas.
     assert gemini.calls == 1
     assert groq.calls == 2
+
+
+def test_fallback_omite_proveedor_sin_capacidad_para_el_documento_completo():
+    gemini = FakeProvider("gemini", error=RetryableLLMError("429", retry_after_seconds=0))
+    groq = FakeProvider("groq", result="no debe llamarse")
+    router = FallbackProvider([gemini, groq])
+    try:
+        router.complete("s", [{"role": "user", "content": "x" * 50_000}])  # documento grande
+        assert False, "Se esperaba LLMError"
+    except LLMError as exc:
+        assert "excede su capacidad" in str(exc)
+    assert groq.calls == 0  # Groq nunca recibe un prompt que no puede procesar
+    # con un prompt pequeño, Groq sí sigue siendo un respaldo válido
+    assert router.complete("s", [{"role": "user", "content": "corto"}]) == "no debe llamarse"
+
+
+def test_fallback_espera_y_reintenta_si_el_unico_proveedor_capaz_esta_en_pausa(monkeypatch):
+    import app.llm as llm
+    esperas, reloj = [], [1000.0]
+    monkeypatch.setattr(llm.time, "monotonic", lambda: reloj[0])
+
+    def dormir(segundos):  # simula el paso del tiempo
+        esperas.append(segundos)
+        reloj[0] += segundos
+    monkeypatch.setattr(llm.time, "sleep", dormir)
+    monkeypatch.setattr(FallbackProvider, "_global_pause_until", {})
+
+    class Inestable(FakeProvider):
+        def complete(self, *a, **k):
+            self.calls += 1
+            if self.calls == 1:
+                raise RetryableLLMError("429", retry_after_seconds=30)
+            return "ok"
+
+    gemini = Inestable("gemini")
+    router = FallbackProvider([gemini, FakeProvider("groq", result="no")])
+    assert router.complete("s", [{"role": "user", "content": "x" * 50_000}]) == "ok"
+    assert gemini.calls == 2 and esperas and 30 <= esperas[0] <= 32

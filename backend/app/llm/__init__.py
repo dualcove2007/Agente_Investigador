@@ -6,9 +6,19 @@ from app.core.config import get_settings
 from app.llm.providers.base import LLMError, LLMProvider, RetryableLLMError
 
 log = logging.getLogger(__name__)
-__all__ = ["LLMError", "LLMProvider", "get_provider", "ia_configurada"]
+__all__ = ["CAPACIDAD_CHARS", "LLMError", "LLMProvider", "get_provider", "ia_configurada"]
 
 PROVEEDORES = ("gemini", "groq", "openrouter", "openai", "xai", "anthropic")
+
+# Tamaño máximo aproximado (caracteres de system + mensajes) que cada proveedor admite en UNA solicitud.
+# Un prompt más grande se omite para ese proveedor en lugar de enviarlo y recibir 413/429.
+# Groq (plan gratuito, ~8k tokens por minuto) no puede leer un documento completo.
+CAPACIDAD_CHARS = {"gemini": 3_000_000, "anthropic": 600_000, "openai": 450_000, "xai": 450_000,
+                   "openrouter": 150_000, "groq": 18_000}
+
+
+def _tam_prompt(system: str, messages: list[dict]) -> int:
+    return len(system) + sum(len(str(m.get("content", ""))) for m in messages)
 
 
 class FallbackProvider:
@@ -30,37 +40,57 @@ class FallbackProvider:
 
     def complete(self, system: str, messages: list[dict], max_tokens: int | None = None,
                  temperature: float = 0.2) -> str:
-        errores = []
-        ahora = time.monotonic()
-        for index, provider in enumerate(self.providers):
-            with self._global_lock:
-                pausa = max(self._pausa_hasta.get(provider.name, 0.0),
-                            self._global_pause_until.get(provider.name, 0.0))
-            if pausa > ahora:
-                restante = int(pausa - ahora + 0.999)
-                errores.append(f"{provider.name}: temporalmente en pausa ({restante}s) por límite anterior")
-                log.warning("Se omite %s durante %ss por límite temporal previo.", provider.name, restante)
-                continue
-            try:
-                result = provider.complete(system, messages, max_tokens=max_tokens, temperature=temperature)
-                self.last_provider = provider.name
-                self.name = provider.name
-                self.model = provider.model
+        tam = _tam_prompt(system, messages)
+        espera_max = get_settings().llm_max_wait_s
+        errores: list[str] = []
+        for pasada in range(2):
+            errores, esperas, elegibles = [], [], 0
+            ahora = time.monotonic()
+            for index, provider in enumerate(self.providers):
+                capacidad = CAPACIDAD_CHARS.get(provider.name)
+                if capacidad is not None and tam > capacidad:
+                    errores.append(f"{provider.name}: la solicitud ({tam:,} caracteres) excede su capacidad ({capacidad:,})")
+                    log.info("Se omite %s: la solicitud es demasiado grande para él.", provider.name)
+                    continue
+                elegibles += 1
                 with self._global_lock:
-                    self._global_pause_until.pop(provider.name, None)
-                if index:
-                    log.warning("Fallback IA: solicitud atendida por %s/%s", provider.name, provider.model)
-                return result
-            except RetryableLLMError as exc:
-                errores.append(f"{provider.name}: {exc}")
-                if exc.retry_after_seconds:
-                    hasta = time.monotonic() + exc.retry_after_seconds
-                    self._pausa_hasta[provider.name] = hasta
+                    pausa = max(self._pausa_hasta.get(provider.name, 0.0),
+                                self._global_pause_until.get(provider.name, 0.0))
+                if pausa > ahora:
+                    restante = int(pausa - ahora + 0.999)
+                    esperas.append(restante)
+                    errores.append(f"{provider.name}: temporalmente en pausa ({restante}s) por límite anterior")
+                    log.warning("Se omite %s durante %ss por límite temporal previo.", provider.name, restante)
+                    continue
+                try:
+                    result = provider.complete(system, messages, max_tokens=max_tokens, temperature=temperature)
+                    self.last_provider = provider.name
+                    self.name = provider.name
+                    self.model = provider.model
                     with self._global_lock:
-                        self._global_pause_until[provider.name] = max(
-                            self._global_pause_until.get(provider.name, 0.0), hasta)
-                    log.warning("Proveedor %s en pausa durante %ss.", provider.name, int(exc.retry_after_seconds))
-                log.warning("Proveedor %s no disponible; se probará el siguiente.", provider.name)
+                        self._global_pause_until.pop(provider.name, None)
+                    if index:
+                        log.warning("Fallback IA: solicitud atendida por %s/%s", provider.name, provider.model)
+                    return result
+                except RetryableLLMError as exc:
+                    errores.append(f"{provider.name}: {exc}")
+                    if exc.retry_after_seconds:
+                        hasta = time.monotonic() + exc.retry_after_seconds
+                        esperas.append(exc.retry_after_seconds)
+                        self._pausa_hasta[provider.name] = hasta
+                        with self._global_lock:
+                            self._global_pause_until[provider.name] = max(
+                                self._global_pause_until.get(provider.name, 0.0), hasta)
+                        log.warning("Proveedor %s en pausa durante %ss.", provider.name, int(exc.retry_after_seconds))
+                    log.warning("Proveedor %s no disponible; se probará el siguiente.", provider.name)
+            # Si todos los proveedores capaces están solo en pausa temporal y la espera es corta,
+            # se espera y se reintenta una vez en lugar de entregar un resultado degradado.
+            if pasada == 0 and elegibles and len(esperas) == elegibles and min(esperas) <= espera_max:
+                pausa_s = min(esperas) + 1
+                log.warning("Todos los proveedores capaces están en pausa; se esperan %ss y se reintenta.", int(pausa_s))
+                time.sleep(pausa_s)
+                continue
+            break
         detalle = " | ".join(errores)
         raise LLMError("Ningún proveedor de IA configurado pudo atender la solicitud. " + detalle)
 

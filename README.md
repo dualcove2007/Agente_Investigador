@@ -84,3 +84,14 @@ se intenta el siguiente proveedor.
 
 **Privacidad:** el texto del PDF se envía al proveedor que atienda la solicitud. Revisa sus
 condiciones antes de subir documentos con datos personales o información confidencial.
+
+## Evaluación del documento completo (lectura única)
+
+Cada evaluación lee el documento **completo** y hace solo 2 llamadas al modelo: una con todos los criterios
+de la rúbrica y otra con metodología, redacción, componente tecnológico y APA. Las citas se siguen verificando
+contra el texto original y la nota la calcula el código.
+
+- Si Gemini alcanza un límite temporal, el sistema espera (hasta `LLM_MAX_WAIT_S`) y reintenta.
+- Un proveedor que no admite el tamaño del prompt (p. ej. Groq gratuito) se omite; nunca se envía una versión recortada.
+- Si el documento supera `LLM_CONTEXT_MAX_CHARS`, la evaluación termina con un mensaje claro en vez de evaluar a medias.
+- `LLM_CONTEXT_MAX_CHARS=0` activa el modo ahorro por fragmentos (menos exacto).

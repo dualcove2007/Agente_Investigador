@@ -36,7 +36,7 @@ def test_indice_vacio_sin_secciones_y_acotado_con_muchas():
 
 # ---------- reglas por agente ----------
 def test_version_y_reglas_clave_en_cada_agente():
-    assert prompts.VERSION == "v4-exactitud"
+    assert prompts.VERSION == "v5-lectura-unica"
     for sis in (prompts.SIS_CRITERIO, prompts.SIS_AREA, prompts.SIS_APA):
         assert "buscado en" in sis and "sinónimos" in sis and "NO penalices la ausencia de resultados" in sis
         assert "p.?21" in sis and "ÍNDICE" in sis

@@ -73,7 +73,7 @@ def test_429_activa_fallback_sin_reintentar(monkeypatch, sin_pausas):
     with pytest.raises(LLMError, match="límite de uso gratuito") as exc:
         p.complete("s", [{"role": "user", "content": "x"}])
     assert len(enviados) == 1
-    assert exc.value.retry_after_seconds == 300
+    assert exc.value.retry_after_seconds == 65  # sin retryDelay en la respuesta
 
 
 def test_429_persistente_explica_limite_gratuito(monkeypatch, sin_pausas):
@@ -127,3 +127,10 @@ def test_respaldo_inexistente_no_tapa_el_error_original(monkeypatch, sin_pausas)
     p.modelo_respaldo = "no-existe"
     with pytest.raises(LLMError, match="saturado"):
         p.complete("s", [{"role": "user", "content": "x"}])
+
+
+def test_espera_429_usa_retry_delay_y_detecta_cuota_diaria():
+    from app.llm.providers.gemini_provider import _espera_429
+    assert _espera_429('{"details":[{"retryDelay": "34s"}]}') == 36
+    assert _espera_429('{"quotaId": "GenerateRequestsPerDayPerProject"}') == 3600
+    assert _espera_429("") == 65

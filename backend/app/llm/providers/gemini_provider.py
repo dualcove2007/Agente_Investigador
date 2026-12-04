@@ -1,4 +1,5 @@
 import logging
+import re
 import time
 
 import httpx
@@ -8,6 +9,14 @@ from app.llm.providers.base import LLMError, RetryableLLMError
 log = logging.getLogger(__name__)
 URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 REINTENTABLES = {429, 500, 502, 503, 504}
+
+
+def _espera_429(cuerpo: str) -> float:
+    """Segundos a esperar tras un 429: usa el retryDelay de Gemini; si es cuota diaria, una espera larga."""
+    if "PerDay" in cuerpo:
+        return 3600.0
+    m = re.search(r'retryDelay"\s*:\s*"(\d+(?:\.\d+)?)s"', cuerpo)
+    return float(m.group(1)) + 2 if m else 65.0
 
 
 class GeminiProvider:
@@ -68,7 +77,7 @@ class GeminiProvider:
     def _llamar(self, modelo: str, payload: dict, es_respaldo: bool = False) -> str:
         headers = {"x-goog-api-key": self.api_key, "content-type": "application/json"}
         url = URL.format(model=modelo)
-        ultimo = "sin respuesta"
+        ultimo, cuerpo_429 = "sin respuesta", ""
         for intento in range(self.reintentos):
             self._esperar_turno()
             try:
@@ -93,6 +102,7 @@ class GeminiProvider:
                 # Un 429 indica cuota agotada: repetirlo inmediatamente solo añade
                 # latencia. Se activa el fallback y el router pausa Gemini.
                 if r.status_code == 429:
+                    cuerpo_429 = r.text
                     log.warning("Gemini alcanzó el límite (HTTP 429); se activa el fallback sin reintentos.")
                     break
             log.warning("Llamada a Gemini (%s) fallida (%s), intento %s/%s", modelo, ultimo, intento + 1, self.reintentos)
@@ -107,7 +117,7 @@ class GeminiProvider:
                    "o cambia LLM_MODEL por otro modelo.")
         else:
             msg = f"No se pudo contactar con la API de IA ({ultimo}). Inténtalo de nuevo en unos minutos."
-        espera = 300 if ultimo == "HTTP 429" else (60 if ultimo == "HTTP 503" else 30)
+        espera = _espera_429(cuerpo_429) if ultimo == "HTTP 429" else (60 if ultimo == "HTTP 503" else 30)
         raise _Saturado(ultimo, RetryableLLMError(msg, retry_after_seconds=espera))
 
 
